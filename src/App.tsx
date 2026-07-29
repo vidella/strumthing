@@ -8,6 +8,35 @@ Younger than the mountains, growing like a breeze`;
 
 type Pitch = { note: string; octave: number; frequency: number; midi: number };
 type NoteDot = { id: number; label: string; lane: number; born: number };
+type SpeechResult = {
+  isFinal: boolean;
+  [index: number]: { transcript: string };
+};
+type SpeechEvent = {
+  resultIndex: number;
+  results: ArrayLike<SpeechResult>;
+};
+type SpeechRecognitionLike = {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechEvent) => void) | null;
+  onend: (() => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  start: () => void;
+  abort: () => void;
+};
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
+
+function normalizeWords(value: string) {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}' ]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+}
 
 function detectFrequency(buffer: Float32Array, sampleRate: number) {
   let rms = 0;
@@ -91,6 +120,10 @@ export default function Home() {
   const capoRef = useRef(0);
   const speedRef = useRef(24);
   const retroRef = useRef(true);
+  const speechRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const speechShouldRunRef = useRef(false);
+  const lyricLineRef = useRef(0);
+  const lastSpeechMatchAtRef = useRef(0);
   const lastMidiRef = useRef<number | null>(null);
   const lastNoteAtRef = useRef(0);
   const [cameraOn, setCameraOn] = useState(false);
@@ -238,14 +271,37 @@ export default function Home() {
     const lines = lyricsRef.current.split("\n").filter(Boolean);
     if (!lines.length) return;
     const seconds = recordingRef.current ? (now - startedAtRef.current) / 1000 : 0;
-    const lineIndex = Math.min(lines.length - 1, Math.floor(seconds / (72 / speedRef.current)));
+    const timedIndex = Math.min(lines.length - 1, Math.floor(seconds / (72 / speedRef.current)));
+    const speechMatchIsFresh = now - lastSpeechMatchAtRef.current < 8000;
+    if (recordingRef.current && !speechMatchIsFresh) {
+      lyricLineRef.current = Math.max(lyricLineRef.current, timedIndex);
+    }
+    const lineIndex = recordingRef.current ? lyricLineRef.current : 0;
+    const previous = lines[lineIndex - 1];
     const current = lines[lineIndex];
+    const next = lines[lineIndex + 1];
     ctx.textAlign = "center";
-    ctx.font = "27px 'Departure Mono', monospace";
-    ctx.fillStyle = "rgba(189, 255, 231, 0.96)";
     ctx.shadowColor = "rgba(5,10,18,.88)";
+    ctx.shadowBlur = 5;
+
+    if (previous) {
+      ctx.font = "19px 'Departure Mono', monospace";
+      ctx.fillStyle = "rgba(189,255,231,.28)";
+      ctx.fillText(previous.toLowerCase(), canvas.width / 2, canvas.height * .065);
+    }
+
+    ctx.font = "27px 'Departure Mono', monospace";
+    ctx.fillStyle = "rgba(189,255,231,.96)";
     ctx.shadowBlur = 7;
     ctx.fillText(current.toLowerCase(), canvas.width / 2, canvas.height * .11);
+
+    if (next) {
+      ctx.font = "19px 'Departure Mono', monospace";
+      ctx.fillStyle = "rgba(189,255,231,.42)";
+      ctx.shadowBlur = 5;
+      ctx.fillText(next.toLowerCase(), canvas.width / 2, canvas.height * .16);
+    }
+
     ctx.shadowBlur = 0;
     ctx.fillStyle = "rgba(226,240,255,.34)";
     ctx.fillRect(canvas.width * .34, canvas.height * .125, canvas.width * .32, 2);
@@ -335,15 +391,19 @@ export default function Home() {
       recorderRef.current = recorder;
       startedAtRef.current = performance.now();
       recordingRef.current = true;
+      lyricLineRef.current = 0;
+      lastSpeechMatchAtRef.current = 0;
       setElapsed(0);
       setRecording(true);
       recorder.start(500);
+      startSpeechRecognition();
     } catch {
       setError("This browser cannot create the combined video. Try the latest Chrome.");
     }
   }
 
   function stopRecording() {
+    stopSpeechRecognition();
     recorderRef.current?.stop();
     recorderRef.current = null;
     recordingRef.current = false;
@@ -365,7 +425,112 @@ export default function Home() {
 
   function updateLyrics(value: string) {
     lyricsRef.current = value;
+    lyricLineRef.current = 0;
+    lastSpeechMatchAtRef.current = 0;
     setLyrics(value);
+  }
+
+  function matchLyricsToSpeech(transcript: string) {
+    const lines = lyricsRef.current.split("\n").filter(Boolean);
+    const heardWords = normalizeWords(transcript).slice(-14);
+    if (!lines.length || !heardWords.length) return;
+
+    const currentIndex = Math.min(lyricLineRef.current, lines.length - 1);
+    const currentWords = normalizeWords(lines[currentIndex]);
+    const currentEnding = currentWords.slice(-2).join(" ");
+    const heardText = heardWords.join(" ");
+
+    // Once Chrome hears the final phrase of the current line, reveal the next
+    // line immediately. The completed line remains visible above in a dimmer
+    // colour, so performers do not lose their place.
+    if (
+      currentEnding &&
+      currentWords.length >= 2 &&
+      heardText.includes(currentEnding) &&
+      currentIndex < lines.length - 1
+    ) {
+      lyricLineRef.current = currentIndex + 1;
+      lastSpeechMatchAtRef.current = performance.now();
+      return;
+    }
+
+    let bestIndex = currentIndex;
+    let bestScore = 0;
+
+    for (let index = currentIndex; index <= Math.min(lines.length - 1, currentIndex + 5); index++) {
+      const lineWords = normalizeWords(lines[index]);
+      const lineSet = new Set(lineWords);
+      const overlappingWords = heardWords.filter((word) => lineSet.has(word));
+      const uniqueOverlap = new Set(overlappingWords).size;
+      const lastTwoWords = heardWords.slice(-2).join(" ");
+      const lineText = lineWords.join(" ");
+      const phraseBonus = lastTwoWords && lineText.includes(lastTwoWords) ? 3 : 0;
+      const longWordBonus = heardWords.some((word) => word.length >= 6 && lineSet.has(word)) ? 1 : 0;
+      const score = uniqueOverlap + phraseBonus + longWordBonus;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestIndex = index;
+      }
+    }
+
+    if (bestScore >= 2 && bestIndex >= currentIndex) {
+      lyricLineRef.current = bestIndex;
+      lastSpeechMatchAtRef.current = performance.now();
+    }
+  }
+
+  function startSpeechRecognition() {
+    const speechWindow = window as typeof window & {
+      SpeechRecognition?: SpeechRecognitionConstructor;
+      webkitSpeechRecognition?: SpeechRecognitionConstructor;
+    };
+    const SpeechRecognition =
+      speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+    if (!SpeechRecognition) return;
+
+    stopSpeechRecognition();
+    const recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = navigator.language || "en-US";
+    recognition.onresult = (event) => {
+      let transcript = "";
+      for (let index = Math.max(0, event.resultIndex - 3); index < event.results.length; index++) {
+        transcript += ` ${event.results[index][0].transcript}`;
+      }
+      matchLyricsToSpeech(transcript);
+    };
+    recognition.onerror = (event) => {
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        speechShouldRunRef.current = false;
+      }
+    };
+    recognition.onend = () => {
+      if (speechShouldRunRef.current && recordingRef.current) {
+        window.setTimeout(() => {
+          try {
+            recognition.start();
+          } catch {
+            // Chrome may still be closing the previous speech session.
+          }
+        }, 250);
+      }
+    };
+
+    speechRecognitionRef.current = recognition;
+    speechShouldRunRef.current = true;
+    try {
+      recognition.start();
+    } catch {
+      speechShouldRunRef.current = false;
+    }
+  }
+
+  function stopSpeechRecognition() {
+    speechShouldRunRef.current = false;
+    speechRecognitionRef.current?.abort();
+    speechRecognitionRef.current = null;
   }
 
   function updateSpeed(value: number) {
@@ -388,6 +553,7 @@ export default function Home() {
   }
 
   function shutdown() {
+    stopSpeechRecognition();
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -444,6 +610,8 @@ export default function Home() {
           <p className="capo-help">
             <strong>capo is optional.</strong> the main result is always the chord
             the microphone hears. capo information is only an extra reference.
+            lyrics follow the latest words Chrome recognizes, with timed scrolling
+            as a fallback.
           </p>
         </aside>
 
@@ -499,7 +667,7 @@ export default function Home() {
 
       <footer>
         <span>LIVE CHORD ESTIMATION · CAPO TRANSPOSITION · LYRIC PROMPTER</span>
-        <span>YOUR AUDIO STAYS ON THIS DEVICE!</span>
+        <span>SPEECH RECOGNITION DEPENDS ON YOUR BROWSER</span>
       </footer>
     </main>
   );
