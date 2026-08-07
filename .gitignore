@@ -1,7 +1,38 @@
-node_modules
-dist
-.DS_Store
-*.local
+```
+# TypeScript build artifacts
+*.tsbuildinfo
+
+# Dependencies
+node_modules/
+
+# Environment variables
 .env
-.env.*
-!.env.example
+.env.local
+*.env.*
+
+# Logs
+*.log
+
+# Temporary files
+*.tmp
+*.swp
+
+# IDE specific
+.vscode/
+.idea/
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Python cache (if applicable)
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Build outputs (if applicable)
+dist/
+build/
+target/
+```
