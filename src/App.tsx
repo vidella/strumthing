@@ -186,7 +186,7 @@ export default function Home() {
       ctx.filter = "none";
       ctx.restore();
     } else {
-      ctx.fillStyle = "#596166";
+      ctx.fillStyle = "#2D0A10";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
 
@@ -197,16 +197,16 @@ export default function Home() {
     const panelWidth = canvas.width * .38;
     const top = canvas.height * 0.76;
     const laneHeight = 19;
-    ctx.fillStyle = "rgba(10, 5, 5, 0.75)";
+    ctx.fillStyle = "rgba(45, 10, 16, 0.85)";
     ctx.beginPath();
-    ctx.roundRect(panelX, top - 62, panelWidth, 152, 20);
+    ctx.roundRect(panelX, top - 62, panelWidth, 152, 4);
     ctx.fill();
-    ctx.strokeStyle = "rgba(255, 107, 107, 0.6)";
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
     ctx.lineWidth = 1;
     ctx.stroke();
     for (let index = 0; index < 5; index++) {
       const y = top + index * laneHeight;
-      ctx.strokeStyle = "rgba(255, 107, 107, 0.5)";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.2)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(panelX + 12, y);
@@ -214,7 +214,7 @@ export default function Home() {
       ctx.stroke();
     }
     const playX = panelX + 82;
-    ctx.strokeStyle = "#ff6b6b";
+    ctx.strokeStyle = "#FFFFFF";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(playX, top - 22);
@@ -222,7 +222,7 @@ export default function Home() {
     ctx.stroke();
     const sounding = chordRef.current;
     const notes = chordNotes(sounding);
-    ctx.fillStyle = "#f5e6e6";
+    ctx.fillStyle = "#FFFFFF";
     ctx.font = "12px 'Departure Mono', monospace";
     ctx.fillText("NOW", playX - 14, top - 12);
     ctx.font = "15px 'Departure Mono', monospace";
@@ -235,17 +235,17 @@ export default function Home() {
       const progress = (now - dot.born) / 5000;
       const x = panelX + panelWidth * (1.06 - progress * .9);
       const y = top + dot.lane * laneHeight;
-      ctx.shadowColor = "#ff4444";
-      ctx.shadowBlur = 18;
-      ctx.fillStyle = "rgba(102, 0, 0, 0.9)";
+      ctx.shadowColor = "#FFFFFF";
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = "rgba(70, 13, 22, 0.95)";
       ctx.beginPath();
       ctx.arc(x, y, 22, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowBlur = 0;
-      ctx.strokeStyle = "#ff6b6b";
+      ctx.strokeStyle = "#FFFFFF";
       ctx.lineWidth = 3;
       ctx.stroke();
-      ctx.fillStyle = "#ffe6e6";
+      ctx.fillStyle = "#FFFFFF";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.font = "15px 'Departure Mono', monospace";
@@ -255,11 +255,11 @@ export default function Home() {
     }
 
     if (recordingRef.current) {
-      ctx.fillStyle = "#ff4444";
+      ctx.fillStyle = "#FFFFFF";
       ctx.beginPath();
       ctx.arc(canvas.width - 118, 45, 8, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#ff6b6b";
+      ctx.fillStyle = "#CCCCCC";
       ctx.font = "13px 'Departure Mono', monospace";
       ctx.fillText(`REC ${formatTime((now - startedAtRef.current) / 1000)}`, canvas.width - 98, 50);
       setElapsed((now - startedAtRef.current) / 1000);
@@ -286,24 +286,24 @@ export default function Home() {
 
     if (previous) {
       ctx.font = "19px 'Departure Mono', monospace";
-      ctx.fillStyle = "rgba(255, 107, 107, .35)";
+      ctx.fillStyle = "rgba(255, 255, 255, .35)";
       ctx.fillText(previous.toLowerCase(), canvas.width / 2, canvas.height * .065);
     }
 
     ctx.font = "27px 'Departure Mono', monospace";
-    ctx.fillStyle = "rgba(255, 107, 107, .95)";
+    ctx.fillStyle = "rgba(255, 255, 255, .95)";
     ctx.shadowBlur = 8;
     ctx.fillText(current.toLowerCase(), canvas.width / 2, canvas.height * .11);
 
     if (next) {
       ctx.font = "19px 'Departure Mono', monospace";
-      ctx.fillStyle = "rgba(255, 107, 107, .5)";
+      ctx.fillStyle = "rgba(255, 255, 255, .5)";
       ctx.shadowBlur = 5;
       ctx.fillText(next.toLowerCase(), canvas.width / 2, canvas.height * .16);
     }
 
     ctx.shadowBlur = 0;
-    ctx.fillStyle = "rgba(255, 107, 107, .4)";
+    ctx.fillStyle = "rgba(255, 255, 255, .4)";
     ctx.fillRect(canvas.width * .34, canvas.height * .125, canvas.width * .32, 2);
     ctx.textAlign = "left";
   }
@@ -679,29 +679,29 @@ function formatTime(seconds: number) {
 
 function drawRetroTexture(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, now: number) {
   ctx.save();
-  ctx.fillStyle = "rgba(139, 0, 0, .055)";
+  ctx.fillStyle = "rgba(255, 255, 255, .04)";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   for (let y = 1; y < canvas.height; y += 4) {
-    ctx.fillStyle = "rgba(20, 5, 5, .06)";
+    ctx.fillStyle = "rgba(0, 0, 0, .05)";
     ctx.fillRect(0, y, canvas.width, 1.4);
   }
 
   const shimmerY = (Math.sin(now / 780) * .5 + .5) * canvas.height;
-  ctx.fillStyle = "rgba(255, 107, 107, .15)";
+  ctx.fillStyle = "rgba(255, 255, 255, .06)";
   ctx.fillRect(0, shimmerY, canvas.width, 4);
-  ctx.fillStyle = "rgba(30, 10, 10, .12)";
+  ctx.fillStyle = "rgba(30, 10, 10, .08)";
   ctx.fillRect(0, shimmerY + 7, canvas.width, 9);
 
   const trackingY = (now * .17) % canvas.height;
-  ctx.fillStyle = "rgba(255, 180, 180, .08)";
+  ctx.fillStyle = "rgba(255, 255, 255, .04)";
   ctx.fillRect(0, trackingY, canvas.width, 16);
 
   for (let index = 0; index < 520; index++) {
     const x = Math.random() * canvas.width;
     const y = Math.random() * canvas.height;
     const light = Math.random() > .5;
-    ctx.fillStyle = light ? "rgba(255, 200, 200, .075)" : "rgba(40, 10, 10, .085)";
+    ctx.fillStyle = light ? "rgba(255, 255, 255, .05)" : "rgba(0, 0, 0, .05)";
     ctx.fillRect(x, y, Math.random() * 2.2 + .6, Math.random() * 2.2 + .6);
   }
   ctx.restore();
