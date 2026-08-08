@@ -1,8 +1,8 @@
-# Strumthing · The Apple-Style Multilingual Cover Studio
+# Strumthing · The Multilingual Cover Studio
 
 > **Replit Buildathon Submission** | *Category: AI-Agent Apps / Design Systems*
 
-**Strumthing** is a polished, fully functional web app that transforms your device into a professional music cover studio. Featuring a sleek **Apple-inspired Dark Burgundy design system**, it combines real-time AI chord detection, multilingual lyric teleprompting, and synchronized video recording into one seamless experience.
+**Strumthing** is a polished, fully functional web app that transforms your device into a professional music cover studio. Featuring a sleek **Dark Burgundy design system**, it combines real-time AI chord detection, multilingual lyric teleprompting, and synchronized video recording into one seamless experience.
 
 Built for musicians, creators, and language learners who want to create shareable, high-quality cover videos instantly.
 
@@ -10,7 +10,7 @@ Built for musicians, creators, and language learners who want to create shareabl
 
 ## Why Strumthing? (Competition Highlights)
 
-### Well-Designed: Apple Eesthetic Design System
+### Well-Designed: Apple Aesthetic Design System
 - **Visual Language**: Inspired by Apple Music and macOS, featuring deep burgundy gradients (`#1a0508`), pure white typography, and frosted glassmorphism.
 - **UX Polish**: Smooth 24px rounded corners, subtle backdrop blurs, and fluid animations that feel native on any device.
 - **Typography**: Uses system-native fonts for crisp readability, paired with *Departure Mono* for a retro-modern tech feel.
@@ -33,16 +33,6 @@ Built for musicians, creators, and language learners who want to create shareabl
 - **For Musicians**: Visualize chords in real-time even if you don't know theory.
 
 ---
-
-## Quick Start
-
-### Run Locally
-```bash
-npm install
-npm run dev
-
-Open the localhost URL (usually http://localhost:5173) in Google Chrome or Edge. Allow camera and microphone permissions when prompted.
-
 How to Create Your First Cover
 
 Input Lyrics: Paste original lyrics in Box 1 and translations in Box 2.
@@ -87,3 +77,17 @@ License & Credits
 Code: MIT License
 Font: Departure Mono designed by Helena Zhang (SIL Open Font License)
 Created for: The Replit Buildathon 2026
+
+---
+
+## Quick Start
+
+### Run Locally
+```bash
+npm install
+npm run dev
+
+Open the localhost URL (usually http://localhost:5173) in Google Chrome or Edge. 
+
+Allow camera and microphone permissions when prompted.
+
