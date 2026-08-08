@@ -5,38 +5,13 @@ const DEMO_LYRICS = `Almost heaven, West Virginia
 Blue Ridge Mountains, Shenandoah River
 Life is old there, older than the trees
 Younger than the mountains, growing like a breeze`;
+const DEMO_TRANSLATIONS = `Almost heaven, West Virginia
+The Blue Ridge Mountains and Shenandoah River
+Life there is older than the trees
+Young as the mountains, free as the breeze`;
 
 type Pitch = { note: string; octave: number; frequency: number; midi: number };
 type NoteDot = { id: number; label: string; lane: number; born: number };
-type SpeechResult = {
-  isFinal: boolean;
-  [index: number]: { transcript: string };
-};
-type SpeechEvent = {
-  resultIndex: number;
-  results: ArrayLike<SpeechResult>;
-};
-type SpeechRecognitionLike = {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((event: SpeechEvent) => void) | null;
-  onend: (() => void) | null;
-  onerror: ((event: { error: string }) => void) | null;
-  start: () => void;
-  abort: () => void;
-};
-type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
-
-function normalizeWords(value: string) {
-  return value
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^\p{L}\p{N}' ]/gu, " ")
-    .split(/\s+/)
-    .filter(Boolean);
-}
 
 function detectFrequency(buffer: Float32Array, sampleRate: number) {
   let rms = 0;
@@ -117,13 +92,14 @@ export default function Home() {
   const pitchRef = useRef<Pitch | null>(null);
   const chordRef = useRef("—");
   const lyricsRef = useRef(DEMO_LYRICS);
+  const translationsRef = useRef(DEMO_TRANSLATIONS);
+  const lyricTimingsRef = useRef<number[]>([]);
+  const syncStartedAtRef = useRef(0);
+  const syncingRef = useRef(false);
   const capoRef = useRef(0);
   const speedRef = useRef(24);
   const retroRef = useRef(true);
-  const speechRecognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const speechShouldRunRef = useRef(false);
   const lyricLineRef = useRef(0);
-  const lastSpeechMatchAtRef = useRef(0);
   const lastMidiRef = useRef<number | null>(null);
   const lastNoteAtRef = useRef(0);
   const [cameraOn, setCameraOn] = useState(false);
@@ -132,10 +108,15 @@ export default function Home() {
   const [chord, setChord] = useState("—");
   const [capo, setCapo] = useState(0);
   const [lyrics, setLyrics] = useState(DEMO_LYRICS);
+  const [translations, setTranslations] = useState(DEMO_TRANSLATIONS);
+  const [lyricTimings, setLyricTimings] = useState<number[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [syncLine, setSyncLine] = useState(0);
   const [scrollSpeed, setScrollSpeed] = useState(24);
   const [retro, setRetro] = useState(true);
   const [elapsed, setElapsed] = useState(0);
   const [downloadUrl, setDownloadUrl] = useState("");
+  const [downloadFilename, setDownloadFilename] = useState("strumthing-cover.webm");
   const [error, setError] = useState("");
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
 
@@ -144,6 +125,17 @@ export default function Home() {
     return () => shutdown();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.code === "Space" && syncingRef.current) {
+        event.preventDefault();
+        tapNextLyric();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  });
 
   function drawScene(now: number) {
     const canvas = canvasRef.current;
@@ -186,7 +178,7 @@ export default function Home() {
       ctx.filter = "none";
       ctx.restore();
     } else {
-      ctx.fillStyle = "#596166";
+      ctx.fillStyle = "#f5efe9";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
 
@@ -197,16 +189,16 @@ export default function Home() {
     const panelWidth = canvas.width * .38;
     const top = canvas.height * 0.76;
     const laneHeight = 19;
-    ctx.fillStyle = "rgba(1, 10, 2, 0.68)";
+    ctx.fillStyle = "rgba(95, 24, 45, 0.83)";
     ctx.beginPath();
     ctx.roundRect(panelX, top - 62, panelWidth, 152, 20);
     ctx.fill();
-    ctx.strokeStyle = "rgba(194, 196, 184, 0.82)";
+    ctx.strokeStyle = "rgba(169, 34, 65, 0.82)";
     ctx.lineWidth = 1;
     ctx.stroke();
     for (let index = 0; index < 5; index++) {
       const y = top + index * laneHeight;
-      ctx.strokeStyle = "rgba(196, 195, 184, 0.72)";
+      ctx.strokeStyle = "rgba(255, 236, 239, 0.72)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(panelX + 12, y);
@@ -214,7 +206,7 @@ export default function Home() {
       ctx.stroke();
     }
     const playX = panelX + 82;
-    ctx.strokeStyle = "#b8c0c4";
+    ctx.strokeStyle = "#b85563";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(playX, top - 22);
@@ -222,7 +214,7 @@ export default function Home() {
     ctx.stroke();
     const sounding = chordRef.current;
     const notes = chordNotes(sounding);
-    ctx.fillStyle = "#d9dddf";
+    ctx.fillStyle = "#fff2f2";
     ctx.font = "12px 'Departure Mono', monospace";
     ctx.fillText("NOW", playX - 14, top - 12);
     ctx.font = "15px 'Departure Mono', monospace";
@@ -235,17 +227,17 @@ export default function Home() {
       const progress = (now - dot.born) / 5000;
       const x = panelX + panelWidth * (1.06 - progress * .9);
       const y = top + dot.lane * laneHeight;
-      ctx.shadowColor = "#87939a";
+      ctx.shadowColor = "#7f172e";
       ctx.shadowBlur = 14;
-      ctx.fillStyle = "rgba(20,27,40,.94)";
+      ctx.fillStyle = "rgba(59, 9, 25, .94)";
       ctx.beginPath();
       ctx.arc(x, y, 22, 0, Math.PI * 2);
       ctx.fill();
       ctx.shadowBlur = 0;
-      ctx.strokeStyle = "#b8c0c4";
+      ctx.strokeStyle = "#b85563";
       ctx.lineWidth = 3;
       ctx.stroke();
-      ctx.fillStyle = "#edf0f1";
+      ctx.fillStyle = "#fffaf7";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.font = "15px 'Departure Mono', monospace";
@@ -255,7 +247,7 @@ export default function Home() {
     }
 
     if (recordingRef.current) {
-      ctx.fillStyle = "#87939a";
+      ctx.fillStyle = "#7f172e";
       ctx.beginPath();
       ctx.arc(canvas.width - 118, 45, 8, 0, Math.PI * 2);
       ctx.fill();
@@ -268,43 +260,64 @@ export default function Home() {
   }
 
   function drawLyrics(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, now: number) {
-    const lines = lyricsRef.current.split("\n").filter(Boolean);
+    const lines = lyricsRef.current.split("\n").map((line) => line.trim()).filter(Boolean);
+    const translations = translationsRef.current
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
     if (!lines.length) return;
     const seconds = recordingRef.current ? (now - startedAtRef.current) / 1000 : 0;
-    const timedIndex = Math.min(lines.length - 1, Math.floor(seconds / (72 / speedRef.current)));
-    const speechMatchIsFresh = now - lastSpeechMatchAtRef.current < 8000;
-    if (recordingRef.current && !speechMatchIsFresh) {
-      lyricLineRef.current = Math.max(lyricLineRef.current, timedIndex);
+    if (recordingRef.current) {
+      if (lyricTimingsRef.current.length > 1) {
+        let syncedIndex = 0;
+        lyricTimingsRef.current.forEach((time, index) => {
+          if (seconds >= time) syncedIndex = index;
+        });
+        lyricLineRef.current = Math.min(lines.length - 1, syncedIndex);
+      } else {
+        lyricLineRef.current = Math.min(
+          lines.length - 1,
+          Math.floor(seconds / (72 / speedRef.current)),
+        );
+      }
     }
-    const lineIndex = recordingRef.current ? lyricLineRef.current : 0;
+    const lineIndex = Math.min(lines.length - 1, lyricLineRef.current);
     const previous = lines[lineIndex - 1];
     const current = lines[lineIndex];
+    const translation = translations[lineIndex];
     const next = lines[lineIndex + 1];
     ctx.textAlign = "center";
-    ctx.shadowColor = "rgba(5,10,18,.88)";
+    ctx.shadowColor = "rgba(92, 20, 35, .74)";
     ctx.shadowBlur = 5;
 
     if (previous) {
       ctx.font = "19px 'Departure Mono', monospace";
-      ctx.fillStyle = "rgba(189,255,231,.28)";
-      ctx.fillText(previous.toLowerCase(), canvas.width / 2, canvas.height * .065);
+      ctx.fillStyle = "rgba(138, 29, 51, .42)";
+      ctx.fillText(previous, canvas.width / 2, canvas.height * .05, canvas.width * .88);
     }
 
-    ctx.font = "27px 'Departure Mono', monospace";
-    ctx.fillStyle = "rgba(189,255,231,.96)";
+    ctx.font = "27px 'Departure Mono', 'Noto Sans Mono', sans-serif";
+    ctx.fillStyle = "rgba(126, 28, 43, .96)";
     ctx.shadowBlur = 7;
-    ctx.fillText(current.toLowerCase(), canvas.width / 2, canvas.height * .11);
+    ctx.fillText(current, canvas.width / 2, canvas.height * .10, canvas.width * .88);
+
+    if (translation) {
+      ctx.font = "17px 'Departure Mono', 'Noto Sans Mono', sans-serif";
+      ctx.fillStyle = "rgba(116, 31, 45, .86)";
+      ctx.shadowBlur = 5;
+      ctx.fillText(translation, canvas.width / 2, canvas.height * .14, canvas.width * .84);
+    }
 
     if (next) {
       ctx.font = "19px 'Departure Mono', monospace";
-      ctx.fillStyle = "rgba(189,255,231,.42)";
+      ctx.fillStyle = "rgba(116, 42, 59, .58)";
       ctx.shadowBlur = 5;
-      ctx.fillText(next.toLowerCase(), canvas.width / 2, canvas.height * .16);
+      ctx.fillText(next, canvas.width / 2, canvas.height * .19, canvas.width * .88);
     }
 
     ctx.shadowBlur = 0;
-    ctx.fillStyle = "rgba(226,240,255,.34)";
-    ctx.fillRect(canvas.width * .34, canvas.height * .125, canvas.width * .32, 2);
+    ctx.fillStyle = "rgba(105, 21, 42, .34)";
+    ctx.fillRect(canvas.width * .34, canvas.height * .155, canvas.width * .32, 2);
     ctx.textAlign = "left";
   }
 
@@ -375,35 +388,47 @@ export default function Home() {
     if (downloadUrl) URL.revokeObjectURL(downloadUrl);
     setDownloadUrl("");
     chunksRef.current = [];
+    const captureStream = canvas.captureStream(60);
     const combined = new MediaStream([
-      ...canvas.captureStream(30).getVideoTracks(),
+      ...captureStream.getVideoTracks(),
       ...original.getAudioTracks(),
     ]);
-    const candidates = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
-    const mimeType = candidates.find((type) => MediaRecorder.isTypeSupported(type)) || "";
+    const candidates = [
+      "video/webm;codecs=vp9,opus",
+      "video/webm;codecs=vp8,opus",
+      "video/webm",
+      "video/mp4",
+    ];
+    const mimeType = candidates.find((type) => MediaRecorder.isTypeSupported(type)) || "video/webm";
+    const downloadExtension = mimeType.startsWith("video/mp4") ? "mp4" : "webm";
+    const downloadName = `strumthing-cover.${downloadExtension}`;
     try {
-      const recorder = mimeType ? new MediaRecorder(combined, { mimeType }) : new MediaRecorder(combined);
+      const recorder = mimeType
+        ? new MediaRecorder(combined, {
+            mimeType,
+            videoBitsPerSecond: 24_000_000,
+          })
+        : new MediaRecorder(combined);
       recorder.ondataavailable = (event) => event.data.size && chunksRef.current.push(event.data);
       recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType });
-        setDownloadUrl(URL.createObjectURL(blob));
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || mimeType });
+        const newUrl = URL.createObjectURL(blob);
+        setDownloadUrl(newUrl);
+        setDownloadFilename(downloadName);
       };
       recorderRef.current = recorder;
       startedAtRef.current = performance.now();
       recordingRef.current = true;
       lyricLineRef.current = 0;
-      lastSpeechMatchAtRef.current = 0;
       setElapsed(0);
       setRecording(true);
       recorder.start(500);
-      startSpeechRecognition();
     } catch {
       setError("This browser cannot create the combined video. Try the latest Chrome.");
     }
   }
 
   function stopRecording() {
-    stopSpeechRecognition();
     recorderRef.current?.stop();
     recorderRef.current = null;
     recordingRef.current = false;
@@ -426,111 +451,55 @@ export default function Home() {
   function updateLyrics(value: string) {
     lyricsRef.current = value;
     lyricLineRef.current = 0;
-    lastSpeechMatchAtRef.current = 0;
     setLyrics(value);
+    clearLyricSync();
   }
 
-  function matchLyricsToSpeech(transcript: string) {
-    const lines = lyricsRef.current.split("\n").filter(Boolean);
-    const heardWords = normalizeWords(transcript).slice(-14);
-    if (!lines.length || !heardWords.length) return;
+  function updateTranslations(value: string) {
+    translationsRef.current = value;
+    setTranslations(value);
+  }
 
-    const currentIndex = Math.min(lyricLineRef.current, lines.length - 1);
-    const currentWords = normalizeWords(lines[currentIndex]);
-    const currentEnding = currentWords.slice(-2).join(" ");
-    const heardText = heardWords.join(" ");
+  function startLyricSync() {
+    const lines = lyricsRef.current.split("\n").map((line) => line.trim()).filter(Boolean);
+    if (!lines.length || recordingRef.current) return;
+    const initialTimings = [0];
+    lyricTimingsRef.current = initialTimings;
+    syncStartedAtRef.current = performance.now();
+    syncingRef.current = true;
+    lyricLineRef.current = 0;
+    setLyricTimings(initialTimings);
+    setSyncLine(0);
+    setSyncing(true);
+  }
 
-    // Once Chrome hears the final phrase of the current line, reveal the next
-    // line immediately. The completed line remains visible above in a dimmer
-    // colour, so performers do not lose their place.
-    if (
-      currentEnding &&
-      currentWords.length >= 2 &&
-      heardText.includes(currentEnding) &&
-      currentIndex < lines.length - 1
-    ) {
-      lyricLineRef.current = currentIndex + 1;
-      lastSpeechMatchAtRef.current = performance.now();
+  function tapNextLyric() {
+    if (!syncingRef.current) {
+      startLyricSync();
       return;
     }
-
-    let bestIndex = currentIndex;
-    let bestScore = 0;
-
-    for (let index = currentIndex; index <= Math.min(lines.length - 1, currentIndex + 5); index++) {
-      const lineWords = normalizeWords(lines[index]);
-      const lineSet = new Set(lineWords);
-      const overlappingWords = heardWords.filter((word) => lineSet.has(word));
-      const uniqueOverlap = new Set(overlappingWords).size;
-      const lastTwoWords = heardWords.slice(-2).join(" ");
-      const lineText = lineWords.join(" ");
-      const phraseBonus = lastTwoWords && lineText.includes(lastTwoWords) ? 3 : 0;
-      const longWordBonus = heardWords.some((word) => word.length >= 6 && lineSet.has(word)) ? 1 : 0;
-      const score = uniqueOverlap + phraseBonus + longWordBonus;
-
-      if (score > bestScore) {
-        bestScore = score;
-        bestIndex = index;
-      }
-    }
-
-    if (bestScore >= 2 && bestIndex >= currentIndex) {
-      lyricLineRef.current = bestIndex;
-      lastSpeechMatchAtRef.current = performance.now();
+    const lines = lyricsRef.current.split("\n").map((line) => line.trim()).filter(Boolean);
+    const nextIndex = lyricTimingsRef.current.length;
+    if (nextIndex >= lines.length) return;
+    const elapsedSeconds = (performance.now() - syncStartedAtRef.current) / 1000;
+    const nextTimings = [...lyricTimingsRef.current, elapsedSeconds];
+    lyricTimingsRef.current = nextTimings;
+    lyricLineRef.current = nextIndex;
+    setLyricTimings(nextTimings);
+    setSyncLine(nextIndex);
+    if (nextTimings.length === lines.length) {
+      syncingRef.current = false;
+      setSyncing(false);
     }
   }
 
-  function startSpeechRecognition() {
-    const speechWindow = window as typeof window & {
-      SpeechRecognition?: SpeechRecognitionConstructor;
-      webkitSpeechRecognition?: SpeechRecognitionConstructor;
-    };
-    const SpeechRecognition =
-      speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
-    if (!SpeechRecognition) return;
-
-    stopSpeechRecognition();
-    const recognition = new SpeechRecognition();
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.lang = navigator.language || "en-US";
-    recognition.onresult = (event) => {
-      let transcript = "";
-      for (let index = Math.max(0, event.resultIndex - 3); index < event.results.length; index++) {
-        transcript += ` ${event.results[index][0].transcript}`;
-      }
-      matchLyricsToSpeech(transcript);
-    };
-    recognition.onerror = (event) => {
-      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-        speechShouldRunRef.current = false;
-      }
-    };
-    recognition.onend = () => {
-      if (speechShouldRunRef.current && recordingRef.current) {
-        window.setTimeout(() => {
-          try {
-            recognition.start();
-          } catch {
-            // Chrome may still be closing the previous speech session.
-          }
-        }, 250);
-      }
-    };
-
-    speechRecognitionRef.current = recognition;
-    speechShouldRunRef.current = true;
-    try {
-      recognition.start();
-    } catch {
-      speechShouldRunRef.current = false;
-    }
-  }
-
-  function stopSpeechRecognition() {
-    speechShouldRunRef.current = false;
-    speechRecognitionRef.current?.abort();
-    speechRecognitionRef.current = null;
+  function clearLyricSync() {
+    syncingRef.current = false;
+    lyricTimingsRef.current = [];
+    lyricLineRef.current = 0;
+    setSyncing(false);
+    setSyncLine(0);
+    setLyricTimings([]);
   }
 
   function updateSpeed(value: number) {
@@ -553,13 +522,20 @@ export default function Home() {
   }
 
   function shutdown() {
-    stopSpeechRecognition();
+    syncingRef.current = false;
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     if (recorderRef.current?.state === "recording") recorderRef.current.stop();
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     audioRef.current?.close();
   }
+
+  const lyricLineCount = lyrics.split("\n").map((line) => line.trim()).filter(Boolean).length;
+  const translationLineCount = translations
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean).length;
+  const syncReady = lyricLineCount > 0 && lyricTimings.length === lyricLineCount;
 
   return (
     <main>
@@ -579,9 +555,54 @@ export default function Home() {
           <p className="setup-title">SET UP YOUR SONG COVER</p>
 
           <label className="field">
-            <span>LYRICS / TELEPROMPTER</span>
+            <span>ORIGINAL LYRICS · ONE LINE AT A TIME</span>
             <textarea value={lyrics} onChange={(event) => updateLyrics(event.target.value)} rows={7} placeholder="Paste your lyrics here…" />
           </label>
+
+          <label className="field">
+            <span>TRANSLATION · MATCH THE SAME LINE ORDER</span>
+            <textarea
+              value={translations}
+              onChange={(event) => updateTranslations(event.target.value)}
+              rows={7}
+              placeholder="Paste one translated line for each original line…"
+            />
+          </label>
+
+          <div className="controls" style={{ padding: "16px 0 0" }}>
+            <button
+              type="button"
+              className="primary"
+              onClick={
+                syncReady
+                  ? () => {
+                      clearLyricSync();
+                      startLyricSync();
+                    }
+                  : syncing
+                    ? tapNextLyric
+                    : startLyricSync
+              }
+            >
+              {syncReady
+                ? "SYNC COMPLETE ✓ · TAP TO REDO"
+                : syncing
+                  ? `TAP FOR NEXT LINE · ${Math.min(syncLine + 2, lyricLineCount)}/${lyricLineCount}`
+                  : "START TAP SYNC"}
+            </button>
+            <button type="button" className="secondary" onClick={clearLyricSync}>
+              RESET
+            </button>
+          </div>
+
+          <p className="capo-help">
+            <strong>{syncReady ? "lyrics synced ✓" : "how to sync the lyrics"}</strong>
+            play the song for rehearsal. press start when line one begins, then
+            tap the button or spacebar whenever the next lyric line starts.
+            {translationLineCount !== lyricLineCount
+              ? ` translation has ${translationLineCount} lines; original has ${lyricLineCount}.`
+              : " original and translation line counts match."}
+          </p>
 
           <div className="field-grid">
             <label className="field">
@@ -591,7 +612,7 @@ export default function Home() {
               </select>
             </label>
             <label className="field">
-              <span>LYRIC SPEED</span>
+              <span>FALLBACK SPEED</span>
               <select value={scrollSpeed} onChange={(event) => updateSpeed(Number(event.target.value))}>
                 <option value="16">slow</option>
                 <option value="24">medium</option>
@@ -610,8 +631,8 @@ export default function Home() {
           <p className="capo-help">
             <strong>capo is optional.</strong> the main result is always the chord
             the microphone hears. capo information is only an extra reference.
-            lyrics follow the latest words Chrome recognizes, with timed scrolling
-            as a fallback.
+            synced lyric timings work with any language; fallback speed is used
+            only when tap sync has not been completed.
           </p>
         </aside>
 
@@ -623,7 +644,7 @@ export default function Home() {
 
           <div className="stage">
             <video ref={videoRef} muted playsInline aria-hidden="true" />
-            <canvas ref={canvasRef} width={1280} height={720} aria-label="Song-cover camera with lyrics and detected guitar chords" />
+            <canvas ref={canvasRef} width={1920} height={1080} aria-label="Song-cover camera with lyrics and detected guitar chords" />
             {!cameraOn && (
               <div className="empty-state">
                 <span>♪</span>
@@ -653,7 +674,7 @@ export default function Home() {
           {downloadUrl && (
             <div className="result">
               <div><strong>your cover is ready ✦</strong></div>
-              <a href={downloadUrl} download="strumthing.webm">DOWNLOAD COVER ↓</a>
+              <a href={downloadUrl} download={downloadFilename}>DOWNLOAD COVER ↓</a>
             </div>
           )}
         </div>
@@ -661,13 +682,13 @@ export default function Home() {
 
       <section className="explain">
         <div><strong>WHAT VIEWERS LEARN</strong><span>the chord you played and the individual notes that build that chord.</span></div>
-        <div><strong>WHAT THE APP SAVES</strong><span>a ready-to-post cover with lyrics and detected chords already on screen.</span></div>
-        <div><strong>HONEST LIMIT</strong><span>vocals and guitar overlap, so chord detection is an estimate. clear strums between lyric phrases work best.</span></div>
+        <div><strong>WHAT THE APP SAVES</strong><span>a ready-to-post cover with original lyrics, translation and detected chords already on screen.</span></div>
+        <div><strong>WHY TAP SYNC</strong><span>it follows your song timing reliably in Chinese, French, Russian or any other language.</span></div>
       </section>
 
       <footer>
-        <span>LIVE CHORD ESTIMATION · CAPO TRANSPOSITION · LYRIC PROMPTER</span>
-        <span>SPEECH RECOGNITION DEPENDS ON YOUR BROWSER</span>
+        <span>LIVE CHORD ESTIMATION · MULTILINGUAL LYRICS · TRANSLATION</span>
+        <span>REHEARSE · SYNC · RECORD · POST</span>
       </footer>
     </main>
   );
